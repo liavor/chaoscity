@@ -1,0 +1,960 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Neon Crime City 3D - Dokulu Sürüm (Mobil Uyumludur)</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #0a0a1a; font-family: 'Segoe UI', sans-serif; user-select: none; touch-action: none; }
+        #ui { position: absolute; top: 20px; left: 20px; right: 20px; pointer-events: none; z-index: 10; display: flex; justify-content: space-between; align-items: flex-start;}
+        #crosshair { 
+            position: absolute; top: 50%; left: 50%; 
+            width: 12px; height: 12px; 
+            border: 2px solid rgba(0, 255, 255, 0.5); 
+            border-radius: 50%; transform: translate(-50%, -50%); pointer-events: none;
+        }
+        #start-screen {
+            position: absolute; inset: 0; background: radial-gradient(circle, #1a0033 0%, #000 100%);
+            display: flex; flex-direction: column; justify-content: center; align-items: center;
+            color: white; z-index: 100; cursor: pointer;
+        }
+        .stat-bar { width: 200px; height: 12px; background: #111; border: 1px solid #0ff; margin-top: 5px; overflow: hidden; }
+        #hp-fill { width: 100%; height: 100%; background: linear-gradient(90deg, #00ffff, #0088ff); transition: width 0.2s; }
+        .star { font-size: 28px; color: #222; text-shadow: 0 0 5px #000; transition: color 0.3s; }
+        .star.active { color: #ffcc00; text-shadow: 0 0 10px #ffcc00; }
+        #damage-flash { position: absolute; inset: 0; background: rgba(255,0,0,0.3); pointer-events: none; opacity: 0; transition: opacity 0.1s; z-index: 50;}
+        
+        #interaction-prompt { position: absolute; bottom: 20%; left: 50%; transform: translateX(-50%); text-align: center; display: none; z-index: 20; }
+        #stunt-bonus { position: absolute; top: 30%; left: 50%; transform: translateX(-50%); text-align: center; opacity: 0; transition: opacity 0.3s, top 0.3s; z-index: 20; }
+        #shop-modal { display: none; pointer-events: auto; }
+
+        /* Mobil UI Stilleri */
+        @media (pointer: coarse) {
+            #mobile-ui { display: block; }
+            .desktop-hint { display: none; }
+        }
+        @media (pointer: fine) {
+            #mobile-ui { display: none; }
+        }
+        #mobile-ui { position: absolute; inset: 0; z-index: 40; pointer-events: none; }
+        #look-zone { position: absolute; right: 0; top: 0; width: 50%; height: 100%; pointer-events: auto; touch-action: none; }
+        #joypad-zone { position: absolute; left: 0; bottom: 0; width: 50%; height: 60%; pointer-events: auto; touch-action: none; }
+        #joypad-base { position: absolute; width: 130px; height: 130px; border-radius: 50%; background: rgba(0, 255, 255, 0.1); border: 2px solid rgba(0, 255, 255, 0.4); display: none; transform: translate(-50%, -50%); box-shadow: 0 0 20px rgba(0,255,255,0.2); }
+        #joypad-stick { position: absolute; top: 50%; left: 50%; width: 50px; height: 50px; border-radius: 50%; background: rgba(0, 255, 255, 0.6); transform: translate(-50%, -50%); box-shadow: 0 0 10px cyan; }
+        
+        #action-buttons { position: absolute; right: 20px; bottom: 20px; display: grid; grid-template-columns: 1fr 1fr; gap: 15px; pointer-events: auto; }
+        .action-btn { width: 60px; height: 60px; border-radius: 50%; background: rgba(0, 0, 0, 0.6); border: 2px solid rgba(255, 255, 255, 0.3); color: white; display: flex; justify-content: center; align-items: center; font-size: 24px; font-weight: bold; user-select: none; touch-action: none; backdrop-filter: blur(4px); transition: transform 0.1s, background 0.1s; }
+        .action-btn:active { transform: scale(0.9); background: rgba(0, 255, 255, 0.4); border-color: cyan; }
+/* --- CRT EFEKTİ --- */
+        #crt-effect {
+            position: fixed;
+            inset: 0;
+            z-index: 999; /* Oyunun ve arayüzün üstünde ama tıklamaları engellemez */
+            pointer-events: none; /* ÇOK ÖNEMLİ: Butonlara tıklayabilmeni sağlar */
+            
+            /* Yatay tarama çizgileri (Scanlines) ve RGB piksel dokusu */
+            background: linear-gradient(
+                rgba(18, 16, 16, 0) 50%, 
+                rgba(0, 0, 0, 0.25) 50%
+            ), linear-gradient(
+                90deg, 
+                rgba(255, 0, 0, 0.06), 
+                rgba(0, 255, 0, 0.02), 
+                rgba(0, 0, 255, 0.06)
+            );
+            background-size: 100% 3px, 3px 100%;
+            
+            /* Tüplü ekranın kenar kararması (Vignette) */
+            box-shadow: inset 0 0 100px rgba(0,0,0,0.9);
+            
+            /* Efektin şiddeti (Eğer çok koyu gelirse bu değeri düşürebilirsin) */
+            opacity: 0.8;
+        }
+
+        /* Ekran titreme animasyonu (Flicker) */
+        .crt-flicker {
+            animation: crtFlicker 0.15s infinite;
+        }
+
+        @keyframes crtFlicker {
+            0% { opacity: 0.75; }
+            5% { opacity: 0.85; }
+            10% { opacity: 0.75; }
+            15% { opacity: 1.0; }
+            100% { opacity: 0.8; }
+        }
+        
+        /* Eski tüplü ekranlardaki yukarıdan aşağı kayan bozulma efekti */
+        .crt-scanline {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 10px;
+            background-color: rgba(0, 255, 255, 0.1);
+            opacity: 0.4;
+            animation: scanline 6s linear infinite;
+        }
+
+        @keyframes scanline {
+            0% { top: -10%; }
+            100% { top: 110%; }
+        }
+    </style>
+</head>
+<body>
+
+<div id="crt-effect" class="crt-flicker">
+    <div class="crt-scanline"></div>
+</div>
+
+<div id="damage-flash"></div>
+
+<div id="start-screen" onclick="initGame(); this.style.display='none'">
+    <h1 class="text-6xl font-black mb-4 text-cyan-400 drop-shadow-lg">NEON CHAOS</h1>
+    <h2 class="text-3xl font-bold mb-6 text-fuchsia-500">TEXTURE UPDATE</h2>
+    <p class="text-xl animate-pulse text-white mb-8">BAŞLAMAK İÇİN TIKLA</p>
+    <div class="bg-black/50 p-6 rounded-xl border border-white/20 text-center desktop-hint">
+        <h3 class="text-cyan-300 font-bold mb-3 border-b border-cyan-800 pb-2">KONTROLLER</h3>
+        <div class="grid grid-cols-2 gap-x-8 gap-y-2 text-gray-300 text-sm text-left">
+            <div><b class="text-white">WASD:</b> Hareket / Sürüş</div>
+            <div><b class="text-white">Mouse:</b> Bakış / Ateş Et</div>
+            <div><b class="text-white">E:</b> Araca Bin / İn</div>
+            <div><b class="text-yellow-400">T:</b> Taksi Görevi</div>
+            <div><b class="text-green-400">F:</b> Dükkanlarla Etkileşim</div>
+        </div>
+    </div>
+    <div class="text-green-400 mt-4 text-sm font-bold hidden sm:hidden block">MOBİL KONTROLLER AKTİF!</div>
+</div>
+
+<div id="ui">
+    <div class="bg-black/60 p-5 rounded-xl border border-white/10 backdrop-blur-md w-72">
+        <div class="flex gap-1 mb-3" id="wanted-container">
+            <span class="star">★</span><span class="star">★</span><span class="star">★</span><span class="star">★</span><span class="star">★</span>
+        </div>
+        <div class="flex justify-between items-end mb-1">
+            <div class="text-[10px] font-bold uppercase text-cyan-400">Zırh Durumu</div>
+            <div class="text-[10px] font-bold uppercase text-fuchsia-400" id="weapon-display">TABANCA</div>
+        </div>
+        <div class="stat-bar"><div id="hp-fill"></div></div>
+        <div class="mt-4 flex justify-between items-center">
+            <div class="text-2xl font-black text-white">$<span id="money-val">0</span></div>
+            <div id="speedometer" class="hidden text-right">
+                <div class="text-xs text-cyan-500 font-bold uppercase">Hız</div>
+                <div class="text-xl font-mono text-white"><span id="speed-val">0</span> <small>KM/H</small></div>
+            </div>
+        </div>
+    </div>
+
+    <div id="mission-ui" class="hidden bg-yellow-500/90 text-black p-5 rounded-xl border-4 border-yellow-300 backdrop-blur-md shadow-[0_0_20px_rgba(234,179,8,0.5)] w-64 transform transition-all">
+        <div class="text-xs font-black uppercase tracking-widest text-yellow-900 mb-1 flex justify-between items-center">
+            <span>TAKSİ GÖREVİ</span>
+            <span class="animate-pulse">● REC</span>
+        </div>
+        <div id="mission-status" class="text-xl font-bold leading-tight">Müşteri Aranıyor...</div>
+        <div class="mt-3 flex items-end justify-between">
+            <div>
+                <div class="text-[10px] font-bold uppercase opacity-70">Hedef Mesafe</div>
+                <div class="text-2xl font-mono font-black tracking-tighter" id="mission-dist">0m</div>
+            </div>
+            <div id="mission-reward-preview" class="text-green-900 font-bold hidden">
+                +$<span id="expected-fare">0</span>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div id="interaction-prompt">
+    <div class="bg-black/80 text-white px-6 py-3 rounded-full border border-green-500/50 backdrop-blur-sm text-lg font-bold">
+        <span id="interaction-text">Etkileşime Geç</span>
+    </div>
+</div>
+
+<div id="stunt-bonus">
+    <div class="text-4xl font-black text-orange-400 italic drop-shadow-[0_0_10px_rgba(255,165,0,0.8)]">STUNT BONUS!</div>
+    <div class="text-2xl font-bold text-white">+$<span id="stunt-reward">0</span></div>
+</div>
+
+<div id="crosshair"></div>
+
+<div id="mobile-ui">
+    <div id="look-zone"></div>
+    <div id="joypad-zone">
+        <div id="joypad-base">
+            <div id="joypad-stick"></div>
+        </div>
+    </div>
+    <div id="action-buttons">
+	<button class="action-btn" onpointerdown="nextRadioStation()" title="Radyo">📻</button>
+        <button class="action-btn" onpointerdown="handleShopInteraction()" title="Mağaza">🛒</button>
+        <button class="action-btn" onpointerdown="toggleTaxiMission()" title="Taksi Görevi">🚕</button>
+        <button class="action-btn" onpointerdown="handleInteraction()" title="Araca İn/Bin">🚘</button>
+        <button class="action-btn" onpointerdown="if(!currentVehicle) shoot('player')" title="Ateş Et">🔫</button>
+    </div>
+</div>
+
+<div id="shop-modal" class="fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-[150]">
+    <div class="bg-gray-900 border-2 border-cyan-500 rounded-2xl p-8 max-w-md w-full shadow-[0_0_50px_rgba(0,255,255,0.2)] text-white relative">
+        <button onclick="closeShop()" class="absolute top-4 right-4 text-gray-400 hover:text-white font-bold text-xl">&times;</button>
+        <h2 id="shop-title" class="text-3xl font-black text-cyan-400 mb-6 uppercase tracking-wider border-b border-gray-700 pb-2">Dükkan</h2>
+        <div id="shop-items" class="space-y-4"></div>
+    </div>
+</div>
+
+<script>
+// Radyo Sistemi Değişkenleri
+    let radioTracks = [];
+    let currentRadioIndex = 0;
+    
+    // Müzikleri yükleme fonksiyonu
+    function initRadio() {
+        for (let i = 1; i <= 4; i++) {
+            let audio = new Audio(`music${i}.mp3`);
+            audio.loop = true; // Şarkı bitince başa sarsın
+            radioTracks.push(audio);
+        }
+    }
+
+    function playRadio() {
+        if (radioTracks.length === 0) return;
+        // Eğer oyunun kendi elektronik müziği varsa onu kısmak için (opsiyonel)
+        if (masterGain) masterGain.gain.value = 0; 
+        
+        radioTracks[currentRadioIndex].play().catch(e => console.log("Müzik başlatılamadı:", e));
+    }
+
+    function stopRadio() {
+        if (radioTracks.length === 0) return;
+        // Araçtan inince oyunun ambiyans müziğini geri açmak için
+        if (masterGain) masterGain.gain.value = 0.25; 
+        
+        radioTracks[currentRadioIndex].pause();
+    }
+
+    function nextRadioStation() {
+        if (!currentVehicle) return; // Sadece arabadayken çalışsın
+        
+        stopRadio(); // Mevcut şarkıyı durdur
+        currentRadioIndex = (currentRadioIndex + 1) % 4; // 0, 1, 2, 3, 0... şeklinde döngüye sok
+        playRadio(); // Yeni şarkıyı başlat
+    }
+    let scene, camera, renderer, player, clock;
+    let buildings = [], vehicles = [], bullets = [], npcs = [], jumpPads = [], collectibles = [], shops = [];
+    let rainSystem;
+    let keys = {};
+    let playerHP = 100, playerMoney = 1500, wantedLevel = 0;
+    let gameStarted = false, currentVehicle = null, activeShopType = null, airTime = 0;
+    let currentWeaponIndex = 0;
+    const WEAPON_NAMES = ["TABANCA", "POMPALI", "LAZER"];
+
+    // Dokular (Textures)
+    let textures = {};
+
+    let audioCtx, masterGain, musicInterval;
+    let taxiActive = false, taxiPhase = 0, taxiWaypoint = new THREE.Vector3(), waypointGroup, expectedFare = 0;
+    const DRAW_DISTANCE = 500, CITY_SIZE = 2000;
+
+    // --- KOD İLE DOKU (TEXTURE) ÜRETİCİSİ ---
+    function generateTextures() {
+        textures.road = createCanvasTexture(512, 512, (ctx) => {
+            ctx.fillStyle = '#080808'; ctx.fillRect(0, 0, 512, 512); // Asfalt
+            ctx.strokeStyle = '#00ffff'; ctx.lineWidth = 2; ctx.globalAlpha = 0.2;
+            for(let i=0; i<=512; i+=64) { // Siber Izgara
+                ctx.beginPath(); ctx.moveTo(i,0); ctx.lineTo(i,512); ctx.stroke();
+                ctx.beginPath(); ctx.moveTo(0,i); ctx.lineTo(512,i); ctx.stroke();
+            }
+            // Şeritler
+            ctx.globalAlpha = 0.5; ctx.setLineDash([20, 20]); ctx.lineWidth = 4;
+            ctx.beginPath(); ctx.moveTo(256,0); ctx.lineTo(256,512); ctx.stroke();
+        }, 100, 100);
+
+        const drawBuilding = (ctx, isEmissive) => {
+            ctx.fillStyle = isEmissive ? '#000000' : '#111111'; 
+            ctx.fillRect(0, 0, 256, 512);
+            for(let x = 16; x < 256; x += 32) {
+                for(let y = 16; y < 512; y += 48) {
+                    if(Math.random() > 0.4) { // %60 ihtimalle pencere yanıyor
+                        ctx.fillStyle = isEmissive ? '#ffffff' : '#333333';
+                        ctx.fillRect(x, y, 16, 24);
+                    }
+                }
+            }
+        };
+        textures.buildingColor = createCanvasTexture(256, 512, (ctx) => drawBuilding(ctx, false), 1, 2);
+        textures.buildingEmissive = createCanvasTexture(256, 512, (ctx) => drawBuilding(ctx, true), 1, 2);
+
+        textures.vehicle = createCanvasTexture(256, 256, (ctx) => {
+            ctx.fillStyle = '#888888'; ctx.fillRect(0, 0, 256, 256);
+            ctx.fillStyle = '#222222'; ctx.fillRect(100, 0, 56, 256); // Orta şerit
+            ctx.strokeStyle = '#000000'; ctx.lineWidth = 4;
+            ctx.strokeRect(10, 10, 236, 236); // Panel çizgileri
+        });
+
+        textures.player = createCanvasTexture(128, 128, (ctx) => {
+            ctx.fillStyle = '#000000'; ctx.fillRect(0, 0, 128, 128); // Siyah ceket
+            ctx.fillStyle = '#00ffff'; ctx.fillRect(40, 20, 48, 88); // Neon iç tişört
+        });
+
+        textures.npc = createCanvasTexture(128, 128, (ctx) => {
+            ctx.fillStyle = '#333333'; ctx.fillRect(0, 0, 128, 128);
+            ctx.fillStyle = '#ff00ff'; ctx.fillRect(0, 50, 128, 20); // Neon kemer
+        });
+
+        textures.police = createCanvasTexture(128, 128, (ctx) => {
+            ctx.fillStyle = '#001144'; ctx.fillRect(0, 0, 128, 128); // Lacivert üniforma
+            ctx.fillStyle = '#ff0000'; ctx.fillRect(10, 10, 40, 20); // Kırmızı çakar omuz
+            ctx.fillStyle = '#0000ff'; ctx.fillRect(78, 10, 40, 20); // Mavi çakar omuz
+            ctx.fillStyle = '#ffffff'; ctx.font = "20px Arial"; ctx.fillText("POLICE", 25, 60);
+        });
+    }
+
+    function createCanvasTexture(width, height, drawFunc, repeatX = 1, repeatY = 1) {
+        const canvas = document.createElement('canvas');
+        canvas.width = width; canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        drawFunc(ctx);
+        const tex = new THREE.CanvasTexture(canvas);
+        tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping;
+        tex.repeat.set(repeatX, repeatY);
+        return tex;
+    }
+
+    // --- SES SİSTEMİ ---
+    function initAudio() {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        masterGain = audioCtx.createGain();
+        masterGain.gain.value = 0.25;
+        masterGain.connect(audioCtx.destination);
+        startCyberpunkMusic();
+    }
+    function startCyberpunkMusic() {
+        if (musicInterval) clearInterval(musicInterval);
+        const bassNotes = [55.00, 43.65, 49.00, 41.20]; 
+        const leadNotes = [220.00, 261.63, 293.66, 329.63, 392.00]; 
+        let step = 0;
+        musicInterval = setInterval(() => {
+            if (audioCtx.state === 'suspended') return;
+            const time = audioCtx.currentTime;
+            if (step % 4 === 0) {
+                const bass = audioCtx.createOscillator();
+                const bGain = audioCtx.createGain();
+                bass.type = 'sawtooth';
+                bass.frequency.setValueAtTime(bassNotes[(step / 4) % bassNotes.length], time);
+                bGain.gain.setValueAtTime(0.08, time);
+                bGain.gain.exponentialRampToValueAtTime(0.001, time + 0.8);
+                const filter = audioCtx.createBiquadFilter(); filter.type = 'lowpass'; filter.frequency.setValueAtTime(300, time);
+                bass.connect(filter); filter.connect(bGain); bGain.connect(masterGain);
+                bass.start(time); bass.stop(time + 0.8);
+            }
+            if (Math.random() < 0.3 + (wantedLevel * 0.1)) {
+                const lead = audioCtx.createOscillator();
+                const lGain = audioCtx.createGain();
+                lead.type = 'triangle';
+                lead.frequency.setValueAtTime(leadNotes[Math.floor(Math.random() * leadNotes.length)], time);
+                lGain.gain.setValueAtTime(0.04, time); lGain.gain.exponentialRampToValueAtTime(0.0001, time + 1.2);
+                lead.connect(lGain); lGain.connect(masterGain);
+                lead.start(time); lead.stop(time + 1.2);
+            }
+            step++;
+        }, 250); 
+    }
+    function playSound(type) {
+        if (!audioCtx) return;
+        const time = audioCtx.currentTime;
+        const osc = audioCtx.createOscillator();
+        const g = audioCtx.createGain();
+        if (type === 'laser') {
+            osc.type = 'sawtooth'; osc.frequency.setValueAtTime(600, time); osc.frequency.exponentialRampToValueAtTime(800, time + 0.1); g.gain.setValueAtTime(0.05, time);
+        } else if (type === 'shotgun') {
+            osc.type = 'square'; osc.frequency.setValueAtTime(100, time); osc.frequency.exponentialRampToValueAtTime(10, time + 0.2); g.gain.setValueAtTime(0.1, time);
+        } else if (type === 'pistol') {
+            osc.type = 'square'; osc.frequency.setValueAtTime(180, time); osc.frequency.exponentialRampToValueAtTime(20, time + 0.15); g.gain.setValueAtTime(0.06, time);
+        } else if (type === 'coin') {
+            osc.type = 'sine'; osc.frequency.setValueAtTime(800, time); osc.frequency.exponentialRampToValueAtTime(1200, time + 0.1); g.gain.setValueAtTime(0.1, time); g.gain.linearRampToValueAtTime(0, time + 0.3);
+        } else if (type === 'powerup') {
+            osc.type = 'triangle'; osc.frequency.setValueAtTime(400, time); osc.frequency.linearRampToValueAtTime(1200, time + 0.4); g.gain.setValueAtTime(0.1, time); g.gain.linearRampToValueAtTime(0, time + 0.5);
+        }
+        g.gain.linearRampToValueAtTime(0, time + (type==='powerup'?0.5:0.3));
+        osc.connect(g); g.connect(masterGain); osc.start(time); osc.stop(time + 0.5);
+    }
+
+    // --- MOBİL KONTROLLERİ BAŞLATMA ---
+    function initMobileControls() {
+        const joyZone = document.getElementById('joypad-zone');
+        const joyBase = document.getElementById('joypad-base');
+        const joyStick = document.getElementById('joypad-stick');
+        const lookZone = document.getElementById('look-zone');
+        
+        let joyId = null;
+        let joyOrigin = { x: 0, y: 0 };
+        
+        // Joypad mantığı
+        joyZone.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            const touch = e.changedTouches[0];
+            joyId = touch.identifier;
+            joyOrigin = { x: touch.clientX, y: touch.clientY };
+            joyBase.style.left = joyOrigin.x + 'px';
+            joyBase.style.top = joyOrigin.y + 'px';
+            joyBase.style.display = 'block';
+            joyStick.style.transform = `translate(-50%, -50%)`;
+        }, { passive: false });
+
+        joyZone.addEventListener('touchmove', (e) => {
+            e.preventDefault();
+            for (let i = 0; i < e.changedTouches.length; i++) {
+                if (e.changedTouches[i].identifier === joyId) {
+                    const touch = e.changedTouches[i];
+                    let dx = touch.clientX - joyOrigin.x;
+                    let dy = touch.clientY - joyOrigin.y;
+                    
+                    // Çapraz kontrolü engelle (Sadece en baskın eksen hareket eder)
+                    if (Math.abs(dx) > Math.abs(dy)) {
+                        dy = 0;
+                    } else {
+                        dx = 0;
+                    }
+
+                    const maxRadius = 45;
+                    const distance = Math.sqrt(dx * dx + dy * dy);
+                    
+                    let moveX = dx;
+                    let moveY = dy;
+                    
+                    if (distance > maxRadius) {
+                        moveX = (dx / distance) * maxRadius;
+                        moveY = (dy / distance) * maxRadius;
+                    }
+
+                    joyStick.style.transform = `translate(calc(-50% + ${moveX}px), calc(-50% + ${moveY}px))`;
+
+                    // Tuş basımlarını simüle et
+                    keys['KeyW'] = moveY < -15;
+                    keys['KeyS'] = moveY > 15;
+                    keys['KeyA'] = moveX < -15;
+                    keys['KeyD'] = moveX > 15;
+                }
+            }
+        }, { passive: false });
+
+        const resetJoy = (e) => {
+            if(e) e.preventDefault();
+            for (let i = 0; i < e.changedTouches.length; i++) {
+                if (e.changedTouches[i].identifier === joyId) {
+                    joyBase.style.display = 'none';
+                    keys['KeyW'] = false; keys['KeyS'] = false; keys['KeyA'] = false; keys['KeyD'] = false;
+                    joyId = null;
+                }
+            }
+        };
+
+        joyZone.addEventListener('touchend', resetJoy);
+        joyZone.addEventListener('touchcancel', resetJoy);
+
+        // Kamera Ekran Kaydırma Mantığı
+        let lookId = null;
+        let lastLookX = 0;
+
+        lookZone.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            const touch = e.changedTouches[0];
+            lookId = touch.identifier;
+            lastLookX = touch.clientX;
+        }, { passive: false });
+
+        lookZone.addEventListener('touchmove', (e) => {
+            e.preventDefault();
+            for (let i = 0; i < e.changedTouches.length; i++) {
+                if (e.changedTouches[i].identifier === lookId) {
+                    const currentX = e.changedTouches[i].clientX;
+                    const deltaX = currentX - lastLookX;
+                    player.rotation.y -= deltaX * 0.006; 
+                    lastLookX = currentX;
+                }
+            }
+        }, { passive: false });
+        
+        const resetLook = (e) => {
+            for (let i = 0; i < e.changedTouches.length; i++) {
+                if (e.changedTouches[i].identifier === lookId) { lookId = null; }
+            }
+        };
+        lookZone.addEventListener('touchend', resetLook);
+        lookZone.addEventListener('touchcancel', resetLook);
+    }
+
+    function initGame() {
+	initRadio(); // Radyo müziklerini belleğe al
+        initAudio();
+        generateTextures(); // Kaplamaları oluştur!
+
+        scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x050510);
+        scene.fog = new THREE.FogExp2(0x050510, 0.003);
+
+        camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 2000);
+        renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(window.devicePixelRatio > 1.5 ? 1.5 : window.devicePixelRatio);
+        document.body.appendChild(renderer.domElement);
+
+        clock = new THREE.Clock();
+
+        scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 0.6));
+        const sun = new THREE.DirectionalLight(0x00ffff, 0.8); sun.position.set(100, 200, 100); scene.add(sun);
+        const purpleSun = new THREE.DirectionalLight(0xff00ff, 0.6); purpleSun.position.set(-100, 150, -100); scene.add(purpleSun);
+
+        // Dokulu Zemin
+        const groundMat = new THREE.MeshStandardMaterial({ 
+            map: textures.road,
+            roughness: 0.2, metalness: 0.8
+        });
+        const ground = new THREE.Mesh(new THREE.PlaneGeometry(CITY_SIZE * 2, CITY_SIZE * 2), groundMat);
+        ground.rotation.x = -Math.PI / 2;
+        scene.add(ground);
+
+        // Dokulu Oyuncu
+        player = new THREE.Group();
+        const pBody = new THREE.Mesh(new THREE.BoxGeometry(1.2, 2, 0.8), new THREE.MeshStandardMaterial({ map: textures.player, roughness: 0.5 }));
+        pBody.position.y = 1;
+        player.add(pBody);
+        scene.add(player);
+
+        createCity();
+        createRain();
+        createWaypointMarker();
+        createShops();
+        initMobileControls(); // Mobil kontrolleri devreye al!
+        
+        updateUI();
+
+        window.addEventListener('keydown', e => {
+            keys[e.code] = true;
+            if(e.code === 'KeyE') handleInteraction();
+            if(e.code === 'KeyT') toggleTaxiMission();
+            if(e.code === 'KeyF') handleShopInteraction();
+	    if(e.code === 'KeyR') nextRadioStation();
+        });
+        window.addEventListener('keyup', e => keys[e.code] = false);
+        window.addEventListener('mousedown', () => { if(!currentVehicle && document.pointerLockElement) shoot('player'); });
+        
+        // Masaüstü için fare yakalama
+        if (window.matchMedia("(pointer: fine)").matches) {
+            renderer.domElement.onclick = () => {
+                if(document.getElementById('shop-modal').style.display !== 'flex') {
+                    document.body.requestPointerLock();
+                    if(audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+                }
+            };
+            document.addEventListener('mousemove', e => { if (document.pointerLockElement) player.rotation.y -= e.movementX * 0.003; });
+        }
+
+        gameStarted = true;
+        animate();
+    }
+
+    function createRain() {
+        const rainCount = 10000;
+        const rainGeo = new THREE.BufferGeometry();
+        const rainPositions = new Float32Array(rainCount * 3);
+        for(let i=0; i<rainCount; i++) {
+            rainPositions[i*3] = Math.random() * 400 - 200;
+            rainPositions[i*3+1] = Math.random() * 200;
+            rainPositions[i*3+2] = Math.random() * 400 - 200;
+        }
+        rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPositions, 3));
+        rainSystem = new THREE.Points(rainGeo, new THREE.PointsMaterial({color: 0x00ffff, size: 0.2, transparent: true, opacity: 0.6}));
+        scene.add(rainSystem);
+    }
+
+    function createCity() {
+        const bGeo = new THREE.BoxGeometry(1, 1, 1);
+        for (let i = 0; i < 150; i++) {
+            const h = 30 + Math.random() * 120;
+            const w = 25 + Math.random() * 25;
+            
+            // Dokulu Binalar!
+            const neonColors = [0x00ffff, 0xff00ff, 0x00ff00, 0xffaa00];
+            const glowColor = neonColors[Math.floor(Math.random() * neonColors.length)];
+            
+            const bMat = new THREE.MeshStandardMaterial({ 
+                map: textures.buildingColor,
+                emissiveMap: textures.buildingEmissive,
+                emissive: glowColor,
+                emissiveIntensity: 0.6 + Math.random() * 0.5,
+                roughness: 0.7, metalness: 0.2
+            });
+            
+            const matClone = bMat.clone();
+            matClone.map = textures.buildingColor.clone();
+            matClone.emissiveMap = textures.buildingEmissive.clone();
+            matClone.map.repeat.set(Math.floor(w/10), Math.floor(h/15));
+            matClone.emissiveMap.repeat.set(Math.floor(w/10), Math.floor(h/15));
+            matClone.map.needsUpdate = true; matClone.emissiveMap.needsUpdate = true;
+
+            const b = new THREE.Mesh(bGeo, matClone);
+            b.scale.set(w, h, w);
+            let posX = (Math.random() - 0.5) * CITY_SIZE;
+            let posZ = (Math.random() - 0.5) * CITY_SIZE;
+            if (Math.abs(posX) < 80 && Math.abs(posZ) < 80) posX += 200; 
+            b.position.set(posX, h / 2, posZ);
+            b.userData.bounds = { minX: posX - w/2, maxX: posX + w/2, minZ: posZ - w/2, maxZ: posZ + w/2 };
+            scene.add(b); buildings.push(b);
+        }
+
+        const padGeo = new THREE.CylinderGeometry(8, 8, 1, 16);
+        const padMat = new THREE.MeshBasicMaterial({ color: 0xff6600, transparent: true, opacity: 0.7 });
+        for(let i=0; i<15; i++) {
+            let pad = new THREE.Mesh(padGeo, padMat);
+            let px = (Math.random() - 0.5) * 1000, pz = (Math.random() - 0.5) * 1000;
+            if (Math.abs(px) < 50 && Math.abs(pz) < 50) px += 100;
+            pad.position.set(px, 0.5, pz); scene.add(pad); jumpPads.push(pad);
+        }
+
+        const diskGeo = new THREE.CylinderGeometry(1.5, 1.5, 0.3, 16);
+        for(let i=0; i<20; i++) {
+            let disk = new THREE.Mesh(diskGeo, new THREE.MeshBasicMaterial({ color: 0xff00ff }));
+            disk.position.set((Math.random() - 0.5) * 800, 2, (Math.random() - 0.5) * 800);
+            disk.rotation.x = Math.PI/2; scene.add(disk); collectibles.push(disk);
+        }
+    }
+
+    function createShops() {
+        const createShopPillar = (color, x, z, type, name) => {
+            const group = new THREE.Group(); group.position.set(x, 0, z);
+            const base = new THREE.Mesh(new THREE.CylinderGeometry(3, 3, 0.5, 16), new THREE.MeshStandardMaterial({color: color, emissive: color, emissiveIntensity: 0.5}));
+            base.position.y = 0.25; group.add(base);
+            const beam = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 20, 16), new THREE.MeshBasicMaterial({color: color, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending}));
+            beam.position.y = 10; group.add(beam);
+            group.userData = { type: type, name: name }; scene.add(group); shops.push(group);
+        };
+        createShopPillar(0xff0000, 30, 0, 'weapon', 'KARABORSA');
+        createShopPillar(0x00ff00, -30, 0, 'safehouse', 'GÜVENLİ EV');
+        createShopPillar(0x0088ff, 0, 30, 'tuning', 'MODİFİYE');
+    }
+
+    function createWaypointMarker() {
+        waypointGroup = new THREE.Group();
+        const ring = new THREE.Mesh(new THREE.RingGeometry(4, 6, 32), new THREE.MeshBasicMaterial({color: 0x00aaff, side: THREE.DoubleSide, transparent: true, opacity: 0.8}));
+        ring.rotation.x = -Math.PI / 2; ring.position.y = 0.5; waypointGroup.add(ring);
+        const beam = new THREE.Mesh(new THREE.CylinderGeometry(4, 4, 200, 16), new THREE.MeshBasicMaterial({color: 0x00aaff, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false}));
+        beam.position.y = 100; waypointGroup.add(beam);
+        waypointGroup.visible = false; scene.add(waypointGroup);
+    }
+
+    function updateUI() {
+        document.getElementById('money-val').innerText = playerMoney;
+        document.getElementById('hp-fill').style.width = Math.max(0, playerHP) + "%";
+        document.getElementById('weapon-display').innerText = WEAPON_NAMES[currentWeaponIndex];
+        document.querySelectorAll('.star').forEach((s, i) => s.classList.toggle('active', i < Math.floor(wantedLevel)));
+    }
+
+    function shoot(owner, fromObj = player) {
+        let bulletsToFire = 1, spread = 0, bColor = 0x00ffff, bSpeed = 6, isLaser = false;
+        if (owner === 'player') {
+            if (currentWeaponIndex === 1) { bulletsToFire = 5; spread = 0.2; bColor = 0xffff00; playSound('shotgun'); }
+            else if (currentWeaponIndex === 2) { bColor = 0xff00ff; bSpeed = 15; isLaser = true; playSound('laser'); }
+            else { playSound('pistol'); }
+        } else { bColor = 0xff4400; playSound('pistol'); }
+
+        for (let i = 0; i < bulletsToFire; i++) {
+            const b = new THREE.Mesh(isLaser ? new THREE.BoxGeometry(0.2, 0.2, 2) : new THREE.SphereGeometry(0.4), new THREE.MeshBasicMaterial({ color: bColor }));
+            b.position.copy(fromObj.position).y += 1.5;
+            let dir = new THREE.Vector3();
+            if (owner === 'enemy') dir.subVectors(player.position, fromObj.position).normalize();
+            else {
+                dir.set(0, 0, -1).applyQuaternion(fromObj.quaternion);
+                if (spread > 0) { dir.x += (Math.random() - 0.5) * spread; dir.y += (Math.random() - 0.5) * spread; dir.normalize(); }
+            }
+            b.lookAt(b.position.clone().add(dir));
+            b.userData = { velocity: dir.multiplyScalar(bSpeed), life: 120, owner, damage: isLaser ? 40 : 10 };
+            bullets.push(b); scene.add(b);
+        }
+    }
+
+    function spawnNPC() {
+        if(npcs.length >= 50) return;
+        const isPolice = Math.random() < (wantedLevel * 0.15);
+        const mat = new THREE.MeshStandardMaterial({ map: isPolice ? textures.police : textures.npc, roughness: 0.8 });
+        const npc = new THREE.Mesh(new THREE.BoxGeometry(1.2, 2, 0.8), mat);
+        const angle = Math.random() * Math.PI * 2, dist = 60 + Math.random() * 140;
+        npc.position.set(player.position.x + Math.cos(angle) * dist, 1, player.position.z + Math.sin(angle) * dist);
+        npc.userData = { isPolice, hp: 40, speed: isPolice ? 8 : 4, wanderDir: Math.random() * 6.2, shootTimer: 0 };
+        npcs.push(npc); scene.add(npc);
+    }
+
+ function spawnVehicle(isMoving = false) {
+        if(vehicles.length >= 40) return; // Optimizasyon için 40'ta tutalım
+        
+        const vColor = [0x444444, 0xff0055, 0x00aaff, 0xffff00][Math.floor(Math.random()*4)];
+        const mat = new THREE.MeshStandardMaterial({ color: vColor, map: textures.vehicle, roughness: 0.2, metalness: 0.7 });
+        const v = new THREE.Mesh(new THREE.BoxGeometry(5, 2.5, 10), mat);
+
+        // --- GERÇEKÇİ FAR GÖRSELLERİ ---
+        const hlGeo = new THREE.BoxGeometry(0.8, 0.4, 0.2);
+        const hlMat = new THREE.MeshBasicMaterial({ color: 0xffffff }); // Her zaman parlak beyaz
+        
+        const leftHL = new THREE.Mesh(hlGeo, hlMat);
+        leftHL.position.set(-1.8, 0, -5.1);
+        v.add(leftHL);
+        
+        const rightHL = new THREE.Mesh(hlGeo, hlMat);
+        rightHL.position.set(1.8, 0, -5.1);
+        v.add(rightHL);
+
+	// --- SPOTLIGHT (GERÇEKÇİ AYDINLATMA) ---
+        // SpotLight(renk, şiddet, mesafe, açı, yumuşaklık(penumbra), sönümlenme)
+        // Yumuşaklığı (penumbra) 0.5'ten 1.0'a çıkardık, böylece keskin bir yuvarlak oluşmaz.
+        const spotLight = new THREE.SpotLight(0xffffff, 2.0, 100, Math.PI / 6, 1.0, 1.5);
+        
+        // Işığı yerden biraz yukarı, tam far hizasına kaldırdık (y: 0.5)
+        spotLight.position.set(0, 0.5, -5.5); 
+        
+        const lightTarget = new THREE.Object3D();
+        // Hedefi yere doğru (-2) değil, arabayla aynı hizada ileriye doğru (-30) ayarladık!
+        // Bu sayede ışık yere saplanmaz, yolu yalayarak ileri gider.
+        lightTarget.position.set(0, 0.5, -30); 
+        v.add(lightTarget);
+        
+        spotLight.target = lightTarget; 
+        v.add(spotLight);
+        // --- FAR BİTİŞ ---
+
+        const angle = Math.random() * Math.PI * 2, dist = isMoving ? 150 + Math.random() * 100 : 80 + Math.random() * 200;
+        v.position.set(player.position.x + Math.cos(angle) * dist, 1.25, player.position.z + Math.sin(angle) * dist);
+        
+        // Optimizasyon için spotLight'ı userData içine kaydediyoruz
+        v.userData = { speed: isMoving ? 0.8 : 0, maxSpeed: 1.8, acceleration: 0.04, friction: 0.98, rotationSpeed: 0.04, isMovingNPC: isMoving, velocityY: 0, headLight: spotLight };
+        v.rotation.y = Math.random() * 6.2; 
+        vehicles.push(v); 
+        scene.add(v);
+    
+    }
+    function handleInteraction() {
+        if (currentVehicle) {
+            // Araçtan İnme
+            player.position.copy(currentVehicle.position).x += 7; player.visible = true; currentVehicle = null;
+            document.getElementById('speedometer').classList.add('hidden');
+            if(taxiActive) toggleTaxiMission(true); 
+            
+            stopRadio(); // RADYOYU DURDUR
+        } else {
+            // Araca Binme
+            let nearest = vehicles.find(v => player.position.distanceTo(v.position) < 15);
+            if (nearest) {
+                currentVehicle = nearest; currentVehicle.userData.isMovingNPC = false; player.visible = false;
+                document.getElementById('speedometer').classList.remove('hidden');
+                
+                playRadio(); // RADYOYU BAŞLAT
+            }
+        }
+    }
+
+    function handleShopInteraction() { if (activeShopType) openShopModal(activeShopType); }
+
+    function openShopModal(shopData) {
+        if(document.exitPointerLock) document.exitPointerLock();
+        const items = document.getElementById('shop-items');
+        document.getElementById('shop-title').innerText = shopData.name;
+        items.innerHTML = ''; 
+        if (shopData.type === 'weapon') {
+            items.innerHTML += createShopItem('Pompalı Tüfek', 'Yakın mesafe', 1500, currentWeaponIndex >= 1, () => buy(1500, ()=>currentWeaponIndex=1));
+            items.innerHTML += createShopItem('Lazer Silahı', 'Yüksek hasar', 4000, currentWeaponIndex >= 2, () => buy(4000, ()=>currentWeaponIndex=2));
+        } else if (shopData.type === 'safehouse') {
+            items.innerHTML += createShopItem('Sistemi Temizle', 'Polisleri atlat, full can', 500, false, () => buy(500, ()=>{wantedLevel=0; playerHP=100;}));
+        } else if (shopData.type === 'tuning') {
+            if (!currentVehicle) items.innerHTML = '<p class="text-red-400 font-bold">Bir aracın içinde olmalısın!</p>';
+            else items.innerHTML += createShopItem('Neon Turbo', '+%50 Hız & İvme', 1000, currentVehicle.userData.maxSpeed > 1.8, () => buy(1000, ()=>{currentVehicle.userData.maxSpeed*=1.5; currentVehicle.userData.acceleration*=1.5;}));
+        }
+        document.getElementById('shop-modal').style.display = 'flex';
+    }
+
+    function createShopItem(name, desc, price, isOwned, onclickFunc) {
+        const canAfford = playerMoney >= price;
+        const btnClass = isOwned ? 'bg-gray-700 text-gray-400' : (canAfford ? 'bg-cyan-600 hover:bg-cyan-500 text-white' : 'bg-red-900/50 text-red-300');
+        const id = 'btn_' + Math.floor(Math.random()*10000); window[id] = onclickFunc;
+        return `<div class="flex justify-between items-center bg-black/40 p-4 rounded-xl border border-gray-700">
+            <div><div class="font-bold text-lg">${name}</div><div class="text-xs text-gray-400">${desc}</div></div>
+            <button ${isOwned || !canAfford ? 'disabled' : ''} onclick="window['${id}'](); this.disabled=true;" class="px-4 py-1 text-sm font-bold rounded ${btnClass}">${isOwned ? 'SAHİP' : (canAfford ? '$'+price : 'YETERSİZ')}</button>
+        </div>`;
+    }
+    
+    function closeShop() { 
+        document.getElementById('shop-modal').style.display = 'none'; 
+        if (window.matchMedia("(pointer: fine)").matches) { document.body.requestPointerLock(); }
+    }
+    function buy(price, callback) { if(playerMoney >= price) { playerMoney -= price; callback(); playSound('powerup'); updateUI(); closeShop(); } }
+
+    function toggleTaxiMission(forceCancel = false) {
+        if (!currentVehicle && !taxiActive) return; 
+        taxiActive = forceCancel ? false : !taxiActive;
+        const ui = document.getElementById('mission-ui');
+        if (taxiActive) { ui.classList.remove('hidden'); startTaxiPickup(); } 
+        else { ui.classList.add('hidden'); waypointGroup.visible = false; taxiPhase = 0; }
+    }
+    function startTaxiPickup() { taxiPhase = 1; document.getElementById('mission-status').innerText = "Yolcuyu Al"; waypointGroup.children[0].material.color.setHex(0x00aaff); setRandomWaypoint(); }
+    function startTaxiDropoff() { 
+        taxiPhase = 2; document.getElementById('mission-status').innerText = "Hedefe Götür"; waypointGroup.children[0].material.color.setHex(0x00ff00); setRandomWaypoint();
+        expectedFare = Math.floor(currentVehicle.position.distanceTo(taxiWaypoint) * 0.4) + 25;
+        document.getElementById('expected-fare').innerText = expectedFare; document.getElementById('mission-reward-preview').classList.remove('hidden');
+    }
+    function setRandomWaypoint() {
+        let valid = false, attempts = 0, basePos = currentVehicle ? currentVehicle.position : player.position;
+        while(!valid && attempts < 50) {
+            let angle = Math.random() * Math.PI * 2, dist = 200 + Math.random() * 400; 
+            let px = Math.max(-CITY_SIZE/2+50, Math.min(CITY_SIZE/2-50, basePos.x + Math.cos(angle)*dist));
+            let pz = Math.max(-CITY_SIZE/2+50, Math.min(CITY_SIZE/2-50, basePos.z + Math.sin(angle)*dist));
+            if (!checkBuildingCollision(new THREE.Vector3(px, 0, pz), 15)) {
+                taxiWaypoint.set(px, 0, pz); waypointGroup.position.set(px, 0, pz); waypointGroup.visible = true; valid = true;
+            }
+            attempts++;
+        }
+    }
+
+    function checkBuildingCollision(pos, radius = 1.8) {
+        return buildings.some(b => pos.x + radius > b.userData.bounds.minX && pos.x - radius < b.userData.bounds.maxX && pos.z + radius > b.userData.bounds.minZ && pos.z - radius < b.userData.bounds.maxZ);
+    }
+    function takeDamage(amt) {
+        playerHP -= amt; updateUI(); document.getElementById('damage-flash').style.opacity = "1"; setTimeout(() => document.getElementById('damage-flash').style.opacity = "0", 100);
+        if(playerHP <= 0) { if(document.exitPointerLock) document.exitPointerLock(); alert("SİSTEM ÇÖKTÜ: POLİS SENİ ETKİSİZ HALE GETİRDİ"); location.reload(); }
+    }
+
+    function updatePhysics(delta) {
+        if(rainSystem) {
+            const pos = rainSystem.geometry.attributes.position.array;
+            for(let i=1; i<pos.length; i+=3) { pos[i] -= 30 * delta; if(pos[i] < 0) pos[i] = 100 + Math.random() * 100; }
+            rainSystem.geometry.attributes.position.needsUpdate = true; rainSystem.position.set(camera.position.x, 0, camera.position.z);
+        }
+
+        activeShopType = null; let pPos = currentVehicle ? currentVehicle.position : player.position;
+        for(let shop of shops) { if(pPos.distanceTo(shop.position) < 15) { activeShopType = shop.userData; break; } }
+        const promptUI = document.getElementById('interaction-prompt');
+        // Masaüstü ipucu yönetimi
+        if (activeShopType && window.matchMedia("(pointer: fine)").matches && document.pointerLockElement) { 
+            document.getElementById('interaction-text').innerText = "[F] " + activeShopType.name + " GİR"; promptUI.style.display = 'block'; 
+        } 
+        else promptUI.style.display = 'none';
+
+        for(let i=collectibles.length-1; i>=0; i--) {
+            let c = collectibles[i]; c.rotation.z += delta * 2;
+            if(pPos.distanceTo(c.position) < 5) { playerMoney += 250; updateUI(); playSound('coin'); scene.remove(c); collectibles.splice(i, 1); }
+        }
+
+        if (currentVehicle) {
+            let vData = currentVehicle.userData;
+            if (keys['KeyW']) vData.speed += vData.acceleration; if (keys['KeyS']) vData.speed -= vData.acceleration * 1.5;
+            vData.speed *= vData.friction; vData.speed = Math.max(-vData.maxSpeed/2, Math.min(vData.maxSpeed, vData.speed));
+            if (Math.abs(vData.speed) > 0.05) {
+                let rot = vData.speed > 0 ? 1 : -1;
+                if (keys['KeyA']) currentVehicle.rotation.y += vData.rotationSpeed * rot; if (keys['KeyD']) currentVehicle.rotation.y -= vData.rotationSpeed * rot;
+            }
+            let move = new THREE.Vector3(0, 0, -1).applyQuaternion(currentVehicle.quaternion).multiplyScalar(vData.speed * 60 * delta);
+            let nextX = currentVehicle.position.x + move.x, nextZ = currentVehicle.position.z + move.z;
+            if (!checkBuildingCollision(new THREE.Vector3(nextX, 0, nextZ), 3.5)) { currentVehicle.position.set(nextX, currentVehicle.position.y, nextZ); } 
+            else vData.speed *= -0.5;
+
+            vData.velocityY -= 40 * delta; currentVehicle.position.y += vData.velocityY * delta;
+            if(currentVehicle.position.y <= 1.25) {
+                currentVehicle.position.y = 1.25; vData.velocityY = 0;
+                if(airTime > 0.6) {
+                    let reward = Math.floor(airTime * 300); playerMoney += reward; updateUI(); playSound('powerup');
+                    let stUI = document.getElementById('stunt-bonus'); document.getElementById('stunt-reward').innerText = reward;
+                    stUI.style.opacity = '1'; stUI.style.top = '25%'; setTimeout(() => { stUI.style.opacity = '0'; stUI.style.top = '30%'; }, 2000);
+                }
+                airTime = 0;
+            } else airTime += delta;
+
+            for(let pad of jumpPads) {
+                if(currentVehicle.position.distanceTo(pad.position) < 7 && currentVehicle.position.y < 3) {
+                    vData.velocityY = 25; pad.material.color.setHex(0xffff00); setTimeout(() => pad.material.color.setHex(0xff6600), 200);
+                }
+            }
+            player.position.copy(currentVehicle.position);
+            let displaySpeed = Math.round(Math.abs(vData.speed) * 120); document.getElementById('speed-val').innerText = displaySpeed;
+
+            if (taxiActive) {
+                let dist = currentVehicle.position.distanceTo(taxiWaypoint); document.getElementById('mission-dist').innerText = Math.floor(dist) + "m";
+                if (dist < 18 && displaySpeed < 5 && taxiPhase !== 3 && currentVehicle.position.y < 2) {
+                    if (taxiPhase === 1) { startTaxiDropoff(); playSound('coin'); } 
+                    else if (taxiPhase === 2) {
+                        playerMoney += expectedFare; updateUI();
+                        document.getElementById('mission-status').innerText = `+$${expectedFare} Kazanıldı!`; document.getElementById('mission-reward-preview').classList.add('hidden');
+                        playSound('coin'); waypointGroup.visible = false; taxiPhase = 3; 
+                        setTimeout(() => { if(taxiActive && currentVehicle) startTaxiPickup(); }, 2500);
+                    }
+                }
+            }
+        } else {
+            const move = new THREE.Vector3();
+            if (keys['KeyW']) move.z -= 1; if (keys['KeyS']) move.z += 1; if (keys['KeyA']) move.x -= 1; if (keys['KeyD']) move.x += 1;
+            if (move.length() > 0) {
+                move.normalize().applyQuaternion(player.quaternion).multiplyScalar(40 * delta);
+                let next = player.position.clone().add(move);
+                if (!checkBuildingCollision(next)) player.position.copy(next);
+            }
+        }
+
+        if(waypointGroup && waypointGroup.visible) { waypointGroup.children[0].rotation.z -= delta * 2; }
+
+        vehicles.forEach(v => {
+            // --- FAR OPTİMİZASYONU ---
+            // Sadece oyuncuya 120 metreden yakın olan araçların ışığı çevreyi aydınlatır
+            if(v.userData.headLight) {
+                const distToPlayer = v.position.distanceTo(player.position);
+                v.userData.headLight.visible = (distToPlayer < 120);
+            }
+
+            // NPC Araç Hareketi
+            if(v.userData.isMovingNPC && v !== currentVehicle) {
+                v.translateZ(-v.userData.speed * 40 * delta);
+                if(Math.random() > 0.99) v.rotation.y += (Math.random()-0.5) * 0.5;
+                if(checkBuildingCollision(v.position, 4)) v.rotation.y += Math.PI;
+            }
+        });
+
+        for (let i = npcs.length - 1; i >= 0; i--) {
+            const npc = npcs[i]; const nData = npc.userData; const dist = npc.position.distanceTo(player.position);
+            if(dist > DRAW_DISTANCE) { scene.remove(npc); npcs.splice(i, 1); continue; }
+            if (nData.isPolice && wantedLevel >= 1 && dist < 150) {
+                npc.lookAt(player.position.x, 1, player.position.z);
+                if (dist > 25) npc.translateZ(nData.speed * 1.5 * delta);
+                nData.shootTimer += delta; if (nData.shootTimer > 1.2) { shoot('enemy', npc); nData.shootTimer = 0; }
+            } else {
+                npc.translateZ(nData.speed * delta);
+                if(Math.random() > 0.97) nData.wanderDir += (Math.random()-0.5);
+                npc.rotation.y = nData.wanderDir; if(checkBuildingCollision(npc.position, 1.5)) nData.wanderDir += Math.PI;
+            }
+        }
+
+        for(let i = bullets.length - 1; i >= 0; i--) {
+            const b = bullets[i]; b.position.add(b.userData.velocity); b.userData.life--;
+            if (b.userData.owner !== 'player' && b.position.distanceTo(player.position) < 3) { takeDamage(b.userData.damage); b.userData.life = 0; }
+            if (b.userData.owner === 'player') {
+                npcs.forEach((npc, nIdx) => {
+                    if(b.position.distanceTo(npc.position) < 2.5) {
+                        npc.userData.hp -= b.userData.damage; b.userData.life = 0;
+                        if(npc.userData.hp <= 0) { wantedLevel = Math.min(5, wantedLevel + (npc.userData.isPolice?0.8:0.4)); updateUI(); scene.remove(npc); npcs.splice(nIdx, 1); playerMoney += 150; }
+                    }
+                });
+            }
+            if (b.userData.life <= 0 || checkBuildingCollision(b.position, 0.5)) { scene.remove(b); bullets.splice(i, 1); }
+        }
+        
+        if(Math.random() < 0.04) spawnNPC();
+        if(Math.random() < 0.05) spawnVehicle(Math.random() > 0.5);
+    }
+
+    function animate() {
+        if (!gameStarted) return; requestAnimationFrame(animate); const delta = clock.getDelta();
+        if(document.getElementById('shop-modal').style.display !== 'flex') updatePhysics(delta);
+        const camOffset = new THREE.Vector3(0, 10, currentVehicle ? 30 : 18).applyQuaternion(player.quaternion);
+        camera.position.lerp(player.position.clone().add(camOffset), 0.1);
+        camera.lookAt(player.position.x, player.position.y + 2, player.position.z);
+        renderer.render(scene, camera);
+    }
+    window.addEventListener('resize', () => { if(camera) {camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix();} if(renderer) renderer.setSize(window.innerWidth, window.innerHeight); });
+</script>
+</body>
+</html>
